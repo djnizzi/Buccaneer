@@ -130,7 +130,8 @@ def download_playlist(playlist_url: str, discogs_tagging: bool, album_title: str
                     except Exception as e:
                         print(f"⚠️ Failed to process {entry.get('title')}: {e}")
                     if discogs_tagging and album_release:
-                        tag_mp3_with_discogs(final_path, album_release)
+                        # keep the exact date from the original YouTube video
+                        tag_mp3_with_discogs(final_path, album_release, keep_date=True)
                 else:
                     print(f"⚠️ File not found after download: {entry.get('title')}")
 

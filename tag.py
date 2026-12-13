@@ -1,4 +1,5 @@
 import os
+import re
 from mutagen.id3 import ID3, APIC, TOAL, TSRC, TALB, TPE1, TPE2, TIT2, TCON, TDRC, TPUB, TDOR, COMM, TCOM, USLT, TRCK, ID3NoHeaderError
 import requests
 from tqdm import tqdm
@@ -68,6 +69,24 @@ def get_metadata_tags(filepath: str):
 
 
 
+def get_original_date(info) -> str:
+    """
+    Return the exact original date of the video as YYYY-MM-DD.
+    Fall back to YYYY only when the full date is not available.
+    """
+    raw = str(info.get("upload_date") or "").strip()
+    m = re.match(r"^(\d{4})(?:-?(\d{2})-?(\d{2}))?", raw)
+    if m:
+        if m.group(2) and m.group(3):
+            return f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
+        return m.group(1)
+
+    year = str(info.get("year") or "").strip()
+    if re.fullmatch(r"\d{4}", year):
+        return year
+    return ""
+
+
 # --- tag from YT ---
 def tag_from_yt(filepath: str, url: str, album: str = None, album_artist: str = None, track_num: int = None):
     info = get_yt_metadata(url)
@@ -98,13 +117,12 @@ def tag_from_yt(filepath: str, url: str, album: str = None, album_artist: str = 
     if track_num is not None:
         id3.add(TRCK(encoding=3, text=str(track_num)))
 
-    # Release date (TDOR) & year (TDRC)
-    if upload_date:
-        id3.add(TDOR(encoding=3, text=f"{upload_date}"))
-        id3.add(TDRC(encoding=3, text=f"{upload_date[0:4]}"))
-    # overwrite with year if present
-    if "year" in info:
-        id3.add(TDRC(encoding=3, lang="eng", desc="", text=info["year"]))
+    # Date (TDRC) and Original date (TDOR) get the exact original date.
+    # Do not truncate it to a year and do not let the (P) year replace it.
+    original_date = get_original_date(info)
+    if original_date:
+        id3.add(TDRC(encoding=3, text=original_date))
+        id3.add(TDOR(encoding=3, text=original_date))
 
     # Save lyrics if present
     if "lyrics" in info:
@@ -139,10 +157,11 @@ def tag_from_yt(filepath: str, url: str, album: str = None, album_artist: str = 
     id3.save(v2_version=3)
     # print(f"✅ Tagged {filepath} with YouTube metadata")
 
-def tag_mp3_with_discogs(filepath: str, release, overwrite: str = "y"):
+def tag_mp3_with_discogs(filepath: str, release, overwrite: str = "y", keep_date: bool = False):
     """
     Tag an MP3 file with Discogs metadata, cover art, URL, and catalog/ISRC.
     If overwrite='n', only writes tags that are currently missing.
+    If keep_date=True, the date tags already in the file are kept as they are.
     """
     if not release:
         print(f"⚠️ No release provided for tagging {filepath}")
@@ -206,9 +225,9 @@ def tag_mp3_with_discogs(filepath: str, release, overwrite: str = "y"):
         add_tag(TALB, encoding=3, text=album)
         if genres:
             add_tag(TCON, encoding=3, text=genres[0])
-        if year:
+        if year and not keep_date:
             add_tag(TDRC, encoding=3, text=str(year))
-        if released:
+        if released and not keep_date:
             add_tag(TDOR, encoding=3, text=str(released))
 
         # Labels / publisher
